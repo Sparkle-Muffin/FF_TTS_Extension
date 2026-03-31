@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Selection to Piper TTS",
+  "version": "0.1.0",
+  "description": "Convert selected text to speech with local Piper server and play it.",
+  "permissions": [
+    "contextMenus",
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://localhost:5000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "selection-piper-tts@example.local",
+      "strict_min_version": "109.0"
+    }
+  }
+}
