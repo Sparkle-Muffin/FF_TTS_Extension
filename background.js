@@ -1,6 +1,7 @@
 const MENU_ID = "speak-selected-text";
 const PIPER_TTS_URL = "http://localhost:5000";
 const MAX_CHUNK_CHARS = 220;
+const ENGLISH_VOICE = "en_US-ryan-high";
 const activeRequestsByTab = new Map();
 
 browser.runtime.onInstalled.addListener(() => {
@@ -65,12 +66,17 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 
 async function requestTtsAudio(text) {
+  const language = detectLanguageHeuristic(text);
+  const payload = language === "en"
+    ? { text, voice: ENGLISH_VOICE }
+    : { text };
+
   const response = await fetch(PIPER_TTS_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({ text })
+    body: JSON.stringify(payload)
   });
 
   if (!response.ok) {
@@ -78,6 +84,48 @@ async function requestTtsAudio(text) {
   }
 
   return await response.arrayBuffer();
+}
+
+function detectLanguageHeuristic(text) {
+  const normalized = (text || "").toLowerCase();
+  if (!normalized.trim()) {
+    return "pl";
+  }
+
+  const polishDiacriticsMatches = normalized.match(/[ąćęłńóśźż]/g);
+  const polishDiacriticsCount = polishDiacriticsMatches ? polishDiacriticsMatches.length : 0;
+  if (polishDiacriticsCount > 0) {
+    return "pl";
+  }
+
+  const words = normalized.match(/[a-zA-Z]+/g) || [];
+  if (words.length === 0) {
+    return "pl";
+  }
+
+  const polishStopwords = new Set([
+    "i", "w", "na", "że", "się", "nie", "to", "jest", "z", "do", "jak", "ale", "czy", "dla", "po"
+  ]);
+  const englishStopwords = new Set([
+    "the", "and", "is", "are", "to", "of", "in", "that", "with", "for", "this", "you", "it", "on", "as"
+  ]);
+
+  let polishScore = 0;
+  let englishScore = 0;
+  for (const word of words) {
+    if (polishStopwords.has(word)) {
+      polishScore += 1;
+    }
+    if (englishStopwords.has(word)) {
+      englishScore += 1;
+    }
+  }
+
+  if (englishScore > polishScore) {
+    return "en";
+  }
+
+  return "pl";
 }
 
 function splitTextIntoChunks(text, maxChunkChars) {
