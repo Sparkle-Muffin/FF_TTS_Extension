@@ -71,6 +71,12 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
+browser.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type === "CANCEL_TTS_STREAM" && sender.tab?.id) {
+    activeRequestsByTab.delete(sender.tab.id);
+  }
+});
+
 async function requestTtsAudio(text) {
   const language = detectLanguageHeuristic(text);
   const payload = language === "en"

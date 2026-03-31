@@ -180,10 +180,42 @@ function ensurePlayerUi() {
   playerContainer.style.font = "12px/1.4 sans-serif";
   playerContainer.style.display = "none";
 
+  const headerRow = document.createElement("div");
+  headerRow.style.display = "flex";
+  headerRow.style.alignItems = "center";
+  headerRow.style.justifyContent = "space-between";
+  headerRow.style.marginBottom = "8px";
+
   const title = document.createElement("div");
   title.textContent = "Piper TTS";
   title.style.fontWeight = "700";
-  title.style.marginBottom = "8px";
+
+  const closeButton = document.createElement("button");
+  closeButton.type = "button";
+  closeButton.textContent = "×";
+  closeButton.setAttribute("aria-label", "Close");
+  closeButton.style.padding = "0 6px";
+  closeButton.style.minWidth = "28px";
+  closeButton.style.height = "28px";
+  closeButton.style.lineHeight = "1";
+  closeButton.style.fontSize = "20px";
+  closeButton.style.borderRadius = "6px";
+  closeButton.style.border = "none";
+  closeButton.style.background = "transparent";
+  closeButton.style.color = "#ccc";
+  closeButton.style.cursor = "pointer";
+  closeButton.addEventListener("click", onClosePlayerClick);
+  closeButton.addEventListener("mouseenter", () => {
+    closeButton.style.color = "#fff";
+    closeButton.style.background = "rgba(255,255,255,0.12)";
+  });
+  closeButton.addEventListener("mouseleave", () => {
+    closeButton.style.color = "#ccc";
+    closeButton.style.background = "transparent";
+  });
+
+  headerRow.appendChild(title);
+  headerRow.appendChild(closeButton);
 
   const bar = document.createElement("div");
   bar.style.width = "100%";
@@ -227,12 +259,17 @@ function ensurePlayerUi() {
   controls.appendChild(playButton);
   controls.appendChild(pauseButton);
 
-  playerContainer.appendChild(title);
+  playerContainer.appendChild(headerRow);
   playerContainer.appendChild(bar);
   playerContainer.appendChild(statusText);
   playerContainer.appendChild(controls);
 
   document.documentElement.appendChild(playerContainer);
+}
+
+function onClosePlayerClick() {
+  browser.runtime.sendMessage({ type: "CANCEL_TTS_STREAM" }).catch(() => {});
+  stopAndResetPlayback();
 }
 
 function onPauseClick() {
