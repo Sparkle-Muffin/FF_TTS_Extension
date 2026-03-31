@@ -222,7 +222,6 @@ function ensurePlayerUi() {
   pauseButton.style.padding = "6px 10px";
   pauseButton.style.borderRadius = "6px";
   pauseButton.style.border = "none";
-  pauseButton.style.cursor = "pointer";
   pauseButton.addEventListener("click", onPauseClick);
 
   controls.appendChild(playButton);
@@ -291,8 +290,35 @@ function updatePlayerUi() {
     statusText.textContent = `Buffered (${chunksCompleted}/${safeTotal})`;
   }
 
-  playButton.disabled = !playbackPaused && (isPlaying || (!activeAudio && audioQueue.length === 0));
-  pauseButton.disabled = playbackPaused || (!activeAudio && !isPlaying);
+  const audioIsPlaying = Boolean(activeAudio && !activeAudio.paused);
+  const canResume =
+    playbackPaused ||
+    (activeAudio && activeAudio.paused) ||
+    (!activeAudio && audioQueue.length > 0);
+  const playDisabled = (audioIsPlaying && !playbackPaused) || !canResume;
+
+  const pauseDisabled =
+    playbackPaused ||
+    !activeAudio ||
+    (!audioIsPlaying && !isPlaying);
+
+  setButtonDisabledAppearance(playButton, playDisabled);
+  setButtonDisabledAppearance(pauseButton, pauseDisabled);
+}
+
+function setButtonDisabledAppearance(button, disabled) {
+  button.disabled = disabled;
+  if (disabled) {
+    button.style.opacity = "0.45";
+    button.style.cursor = "not-allowed";
+    button.style.background = "#3a3a3a";
+    button.style.color = "#888";
+  } else {
+    button.style.opacity = "1";
+    button.style.cursor = "pointer";
+    button.style.background = "#e8e8e8";
+    button.style.color = "#111";
+  }
 }
 
 function showToast(message) {
