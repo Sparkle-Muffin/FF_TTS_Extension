@@ -3,9 +3,23 @@ let activeAudioUrl = null;
 let audioQueue = [];
 let streamCompleted = false;
 let isPlaying = false;
+let playbackPaused = false;
+let totalChunksExpected = 0;
+let chunksCompleted = 0;
+
+let playerContainer = null;
+let progressFill = null;
+let statusText = null;
+let playButton = null;
+let pauseButton = null;
 
 browser.runtime.onMessage.addListener((message) => {
   if (!message || typeof message !== "object") {
+    return;
+  }
+
+  if (message.type === "START_TTS_STREAM") {
+    startNewStream(message.payload?.totalChunks);
     return;
   }
 
@@ -40,15 +54,24 @@ function queueAudioChunk(audioBuffer) {
   const url = URL.createObjectURL(blob);
   audioQueue.push(url);
   streamCompleted = false;
+  ensurePlayerUi();
+  updatePlayerUi();
 
-  if (!isPlaying) {
+  if (!isPlaying && !playbackPaused) {
     playNextFromQueue();
   }
 }
 
 function playNextFromQueue() {
+  if (playbackPaused) {
+    isPlaying = false;
+    updatePlayerUi();
+    return;
+  }
+
   if (audioQueue.length === 0) {
     isPlaying = false;
+    updatePlayerUi();
     maybeFinishPlayback();
     return;
   }
@@ -60,14 +83,29 @@ function playNextFromQueue() {
   activeAudioUrl = url;
 
   audio.addEventListener("ended", () => {
+    chunksCompleted += 1;
     cleanupActiveAudioUrl();
+    updatePlayerUi();
     playNextFromQueue();
   });
 
   audio.addEventListener("error", () => {
     cleanupActiveAudioUrl();
     showToast("Could not play generated audio.");
+    updatePlayerUi();
     playNextFromQueue();
+  });
+
+  audio.addEventListener("timeupdate", () => {
+    updatePlayerUi();
+  });
+
+  audio.addEventListener("pause", () => {
+    updatePlayerUi();
+  });
+
+  audio.addEventListener("play", () => {
+    updatePlayerUi();
   });
 
   audio.play().catch(() => {
@@ -92,6 +130,10 @@ function stopAndResetPlayback() {
 
   isPlaying = false;
   streamCompleted = false;
+  playbackPaused = false;
+  totalChunksExpected = 0;
+  chunksCompleted = 0;
+  updatePlayerUi();
 }
 
 function cleanupActiveAudioUrl() {
@@ -105,7 +147,152 @@ function cleanupActiveAudioUrl() {
 function maybeFinishPlayback() {
   if (streamCompleted && !isPlaying && audioQueue.length === 0) {
     streamCompleted = false;
+    playbackPaused = false;
+    updatePlayerUi();
   }
+}
+
+function startNewStream(totalChunks) {
+  ensurePlayerUi();
+  totalChunksExpected = Number.isFinite(totalChunks) ? totalChunks : 0;
+  chunksCompleted = 0;
+  streamCompleted = false;
+  playbackPaused = false;
+  updatePlayerUi();
+}
+
+function ensurePlayerUi() {
+  if (playerContainer) {
+    return;
+  }
+
+  playerContainer = document.createElement("div");
+  playerContainer.style.position = "fixed";
+  playerContainer.style.bottom = "16px";
+  playerContainer.style.left = "16px";
+  playerContainer.style.width = "320px";
+  playerContainer.style.padding = "12px";
+  playerContainer.style.background = "rgba(24, 24, 24, 0.95)";
+  playerContainer.style.color = "#fff";
+  playerContainer.style.borderRadius = "10px";
+  playerContainer.style.boxShadow = "0 8px 20px rgba(0,0,0,0.25)";
+  playerContainer.style.zIndex = "2147483647";
+  playerContainer.style.font = "12px/1.4 sans-serif";
+  playerContainer.style.display = "none";
+
+  const title = document.createElement("div");
+  title.textContent = "Piper TTS";
+  title.style.fontWeight = "700";
+  title.style.marginBottom = "8px";
+
+  const bar = document.createElement("div");
+  bar.style.width = "100%";
+  bar.style.height = "8px";
+  bar.style.background = "rgba(255,255,255,0.25)";
+  bar.style.borderRadius = "999px";
+  bar.style.overflow = "hidden";
+  bar.style.marginBottom = "8px";
+
+  progressFill = document.createElement("div");
+  progressFill.style.width = "0%";
+  progressFill.style.height = "100%";
+  progressFill.style.background = "#4aa3ff";
+  bar.appendChild(progressFill);
+
+  statusText = document.createElement("div");
+  statusText.style.marginBottom = "8px";
+  statusText.textContent = "Idle";
+
+  const controls = document.createElement("div");
+  controls.style.display = "flex";
+  controls.style.gap = "8px";
+
+  playButton = document.createElement("button");
+  playButton.type = "button";
+  playButton.textContent = "Play";
+  playButton.style.padding = "6px 10px";
+  playButton.style.borderRadius = "6px";
+  playButton.style.border = "none";
+  playButton.style.cursor = "pointer";
+  playButton.addEventListener("click", onPlayClick);
+
+  pauseButton = document.createElement("button");
+  pauseButton.type = "button";
+  pauseButton.textContent = "Pause";
+  pauseButton.style.padding = "6px 10px";
+  pauseButton.style.borderRadius = "6px";
+  pauseButton.style.border = "none";
+  pauseButton.style.cursor = "pointer";
+  pauseButton.addEventListener("click", onPauseClick);
+
+  controls.appendChild(playButton);
+  controls.appendChild(pauseButton);
+
+  playerContainer.appendChild(title);
+  playerContainer.appendChild(bar);
+  playerContainer.appendChild(statusText);
+  playerContainer.appendChild(controls);
+
+  document.documentElement.appendChild(playerContainer);
+}
+
+function onPauseClick() {
+  playbackPaused = true;
+  if (activeAudio && !activeAudio.paused) {
+    activeAudio.pause();
+  }
+  isPlaying = false;
+  updatePlayerUi();
+}
+
+function onPlayClick() {
+  playbackPaused = false;
+  if (activeAudio && activeAudio.paused) {
+    activeAudio.play().catch(() => {
+      showToast("Playback blocked by browser.");
+    });
+    isPlaying = true;
+    updatePlayerUi();
+    return;
+  }
+
+  if (!isPlaying) {
+    playNextFromQueue();
+  }
+  updatePlayerUi();
+}
+
+function updatePlayerUi() {
+  if (!playerContainer || !progressFill || !statusText || !playButton || !pauseButton) {
+    return;
+  }
+
+  const hasWork = totalChunksExpected > 0 || audioQueue.length > 0 || !!activeAudio || isPlaying;
+  playerContainer.style.display = hasWork ? "block" : "none";
+  if (!hasWork) {
+    return;
+  }
+
+  const currentDuration = activeAudio && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0;
+  const currentRatio = currentDuration > 0 && activeAudio ? activeAudio.currentTime / currentDuration : 0;
+  const safeTotal = Math.max(1, totalChunksExpected || chunksCompleted + audioQueue.length + (activeAudio ? 1 : 0));
+  const progress = Math.min(1, (chunksCompleted + currentRatio) / safeTotal);
+  progressFill.style.width = `${Math.round(progress * 100)}%`;
+
+  if (playbackPaused) {
+    statusText.textContent = `Paused (${chunksCompleted}/${safeTotal} chunks played)`;
+  } else if (isPlaying) {
+    statusText.textContent = `Playing (${chunksCompleted + 1}/${safeTotal})`;
+  } else if (!streamCompleted && audioQueue.length === 0) {
+    statusText.textContent = "Generating audio...";
+  } else if (streamCompleted && audioQueue.length === 0 && !activeAudio) {
+    statusText.textContent = `Finished (${chunksCompleted}/${safeTotal})`;
+  } else {
+    statusText.textContent = `Buffered (${chunksCompleted}/${safeTotal})`;
+  }
+
+  playButton.disabled = !playbackPaused && (isPlaying || (!activeAudio && audioQueue.length === 0));
+  pauseButton.disabled = playbackPaused || (!activeAudio && !isPlaying);
 }
 
 function showToast(message) {

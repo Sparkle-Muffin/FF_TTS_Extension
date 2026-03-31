@@ -32,6 +32,12 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
     const chunks = splitTextIntoChunks(text, MAX_CHUNK_CHARS);
     await notifyTab(tabId, `Generating speech in ${chunks.length} parts...`);
+    await browser.tabs.sendMessage(tabId, {
+      type: "START_TTS_STREAM",
+      payload: {
+        totalChunks: chunks.length
+      }
+    });
 
     for (let i = 0; i < chunks.length; i += 1) {
       if (activeRequestsByTab.get(tabId) !== requestId) {
