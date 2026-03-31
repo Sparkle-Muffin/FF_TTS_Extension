@@ -1,58 +1,111 @@
 let activeAudio = null;
+let activeAudioUrl = null;
+let audioQueue = [];
+let streamCompleted = false;
+let isPlaying = false;
 
 browser.runtime.onMessage.addListener((message) => {
   if (!message || typeof message !== "object") {
     return;
   }
 
-  if (message.type === "PLAY_TTS_AUDIO") {
-    playAudioFromBuffer(message.payload?.audioBuffer);
+  if (message.type === "QUEUE_TTS_AUDIO_CHUNK") {
+    queueAudioChunk(message.payload?.audioBuffer);
     return;
   }
 
   if (message.type === "SHOW_TTS_MESSAGE") {
     showToast(message.payload?.message || "Unknown message.");
+    return;
+  }
+
+  if (message.type === "TTS_STREAM_DONE") {
+    streamCompleted = true;
+    maybeFinishPlayback();
+    return;
+  }
+
+  if (message.type === "STOP_TTS_PLAYBACK") {
+    stopAndResetPlayback();
   }
 });
 
-function playAudioFromBuffer(audioBuffer) {
+function queueAudioChunk(audioBuffer) {
   if (!(audioBuffer instanceof ArrayBuffer)) {
     showToast("Invalid audio data.");
     return;
   }
 
+  const blob = new Blob([audioBuffer], { type: "audio/wav" });
+  const url = URL.createObjectURL(blob);
+  audioQueue.push(url);
+  streamCompleted = false;
+
+  if (!isPlaying) {
+    playNextFromQueue();
+  }
+}
+
+function playNextFromQueue() {
+  if (audioQueue.length === 0) {
+    isPlaying = false;
+    maybeFinishPlayback();
+    return;
+  }
+
+  isPlaying = true;
+  const url = audioQueue.shift();
+  const audio = new Audio(url);
+  activeAudio = audio;
+  activeAudioUrl = url;
+
+  audio.addEventListener("ended", () => {
+    cleanupActiveAudioUrl();
+    playNextFromQueue();
+  });
+
+  audio.addEventListener("error", () => {
+    cleanupActiveAudioUrl();
+    showToast("Could not play generated audio.");
+    playNextFromQueue();
+  });
+
+  audio.play().catch(() => {
+    cleanupActiveAudioUrl();
+    showToast("Playback blocked by browser.");
+    stopAndResetPlayback();
+  });
+}
+
+function stopAndResetPlayback() {
   if (activeAudio) {
     activeAudio.pause();
     activeAudio = null;
   }
 
-  const blob = new Blob([audioBuffer], { type: "audio/wav" });
-  const url = URL.createObjectURL(blob);
-  const audio = new Audio(url);
-  activeAudio = audio;
+  cleanupActiveAudioUrl();
 
-  audio.addEventListener("ended", () => {
+  for (const url of audioQueue) {
     URL.revokeObjectURL(url);
-    if (activeAudio === audio) {
-      activeAudio = null;
-    }
-  });
+  }
+  audioQueue = [];
 
-  audio.addEventListener("error", () => {
-    URL.revokeObjectURL(url);
-    if (activeAudio === audio) {
-      activeAudio = null;
-    }
-    showToast("Could not play generated audio.");
-  });
+  isPlaying = false;
+  streamCompleted = false;
+}
 
-  audio.play().catch(() => {
-    URL.revokeObjectURL(url);
-    if (activeAudio === audio) {
-      activeAudio = null;
-    }
-    showToast("Playback blocked by browser.");
-  });
+function cleanupActiveAudioUrl() {
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl);
+    activeAudioUrl = null;
+  }
+  activeAudio = null;
+}
+
+function maybeFinishPlayback() {
+  if (streamCompleted && !isPlaying && audioQueue.length === 0) {
+    streamCompleted = false;
+  }
 }
 
 function showToast(message) {
