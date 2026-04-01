@@ -6,6 +6,7 @@ let isPlaying = false;
 let playbackPaused = false;
 let totalChunksExpected = 0;
 let chunksCompleted = 0;
+let streamChunkBuffers = [];
 
 let playerContainer = null;
 let progressFill = null;
@@ -50,7 +51,9 @@ function queueAudioChunk(audioBuffer) {
     return;
   }
 
-  const blob = new Blob([audioBuffer], { type: "audio/wav" });
+  const audioCopy = audioBuffer.slice(0);
+  streamChunkBuffers.push(audioCopy);
+  const blob = new Blob([audioCopy], { type: "audio/wav" });
   const url = URL.createObjectURL(blob);
   audioQueue.push(url);
   streamCompleted = false;
@@ -133,6 +136,7 @@ function stopAndResetPlayback() {
   playbackPaused = false;
   totalChunksExpected = 0;
   chunksCompleted = 0;
+  streamChunkBuffers = [];
   updatePlayerUi();
 }
 
@@ -146,7 +150,6 @@ function cleanupActiveAudioUrl() {
 
 function maybeFinishPlayback() {
   if (streamCompleted && !isPlaying && audioQueue.length === 0) {
-    streamCompleted = false;
     playbackPaused = false;
     updatePlayerUi();
   }
@@ -158,6 +161,7 @@ function startNewStream(totalChunks) {
   chunksCompleted = 0;
   streamCompleted = false;
   playbackPaused = false;
+  streamChunkBuffers = [];
   updatePlayerUi();
 }
 
@@ -292,6 +296,17 @@ function onPlayClick() {
     return;
   }
 
+  const finishedPlayback =
+    streamCompleted &&
+    !activeAudio &&
+    audioQueue.length === 0 &&
+    totalChunksExpected > 0 &&
+    chunksCompleted >= totalChunksExpected;
+  if (finishedPlayback) {
+    chunksCompleted = 0;
+    audioQueue = createUrlsFromBuffers(streamChunkBuffers);
+  }
+
   if (!isPlaying) {
     playNextFromQueue();
   }
@@ -319,10 +334,10 @@ function updatePlayerUi() {
     statusText.textContent = `Paused (${chunksCompleted}/${safeTotal} chunks played)`;
   } else if (isPlaying) {
     statusText.textContent = `Playing (${chunksCompleted + 1}/${safeTotal})`;
-  } else if (!streamCompleted && audioQueue.length === 0) {
-    statusText.textContent = "Generating audio...";
   } else if (streamCompleted && audioQueue.length === 0 && !activeAudio) {
     statusText.textContent = `Finished (${chunksCompleted}/${safeTotal})`;
+  } else if (!streamCompleted && audioQueue.length === 0) {
+    statusText.textContent = "Generating audio...";
   } else {
     statusText.textContent = `Buffered (${chunksCompleted}/${safeTotal})`;
   }
@@ -331,7 +346,12 @@ function updatePlayerUi() {
   const canResume =
     playbackPaused ||
     (activeAudio && activeAudio.paused) ||
-    (!activeAudio && audioQueue.length > 0);
+    (!activeAudio && audioQueue.length > 0) ||
+    (streamCompleted &&
+      !activeAudio &&
+      audioQueue.length === 0 &&
+      totalChunksExpected > 0 &&
+      chunksCompleted >= totalChunksExpected);
   const playDisabled = (audioIsPlaying && !playbackPaused) || !canResume;
 
   const pauseDisabled =
@@ -341,6 +361,13 @@ function updatePlayerUi() {
 
   setButtonDisabledAppearance(playButton, playDisabled);
   setButtonDisabledAppearance(pauseButton, pauseDisabled);
+}
+
+function createUrlsFromBuffers(buffers) {
+  return buffers.map((buffer) => {
+    const blob = new Blob([buffer], { type: "audio/wav" });
+    return URL.createObjectURL(blob);
+  });
 }
 
 function setButtonDisabledAppearance(button, disabled) {
