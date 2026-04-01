@@ -7,10 +7,13 @@ let playbackPaused = false;
 let totalChunksExpected = 0;
 let chunksCompleted = 0;
 let streamChunkBuffers = [];
+let streamChunkTexts = [];
+let currentChunkText = "";
 
 let playerContainer = null;
 let progressFill = null;
 let statusText = null;
+let currentChunkTextEl = null;
 let playButton = null;
 let pauseButton = null;
 
@@ -25,7 +28,7 @@ browser.runtime.onMessage.addListener((message) => {
   }
 
   if (message.type === "QUEUE_TTS_AUDIO_CHUNK") {
-    queueAudioChunk(message.payload?.audioBuffer);
+    queueAudioChunk(message.payload?.audioBuffer, message.payload?.chunkText);
     return;
   }
 
@@ -45,7 +48,7 @@ browser.runtime.onMessage.addListener((message) => {
   }
 });
 
-function queueAudioChunk(audioBuffer) {
+function queueAudioChunk(audioBuffer, chunkText) {
   if (!(audioBuffer instanceof ArrayBuffer)) {
     showToast("Invalid audio data.");
     return;
@@ -53,9 +56,13 @@ function queueAudioChunk(audioBuffer) {
 
   const audioCopy = audioBuffer.slice(0);
   streamChunkBuffers.push(audioCopy);
+  streamChunkTexts.push(typeof chunkText === "string" ? chunkText : "");
   const blob = new Blob([audioCopy], { type: "audio/wav" });
   const url = URL.createObjectURL(blob);
-  audioQueue.push(url);
+  audioQueue.push({
+    url,
+    chunkText: typeof chunkText === "string" ? chunkText : ""
+  });
   streamCompleted = false;
   ensurePlayerUi();
   updatePlayerUi();
@@ -80,10 +87,12 @@ function playNextFromQueue() {
   }
 
   isPlaying = true;
-  const url = audioQueue.shift();
+  const nextChunk = audioQueue.shift();
+  const url = nextChunk.url;
   const audio = new Audio(url);
   activeAudio = audio;
   activeAudioUrl = url;
+  currentChunkText = nextChunk.chunkText || "";
 
   audio.addEventListener("ended", () => {
     chunksCompleted += 1;
@@ -126,8 +135,8 @@ function stopAndResetPlayback() {
 
   cleanupActiveAudioUrl();
 
-  for (const url of audioQueue) {
-    URL.revokeObjectURL(url);
+  for (const item of audioQueue) {
+    URL.revokeObjectURL(item.url);
   }
   audioQueue = [];
 
@@ -137,6 +146,8 @@ function stopAndResetPlayback() {
   totalChunksExpected = 0;
   chunksCompleted = 0;
   streamChunkBuffers = [];
+  streamChunkTexts = [];
+  currentChunkText = "";
   updatePlayerUi();
 }
 
@@ -151,6 +162,7 @@ function cleanupActiveAudioUrl() {
 function maybeFinishPlayback() {
   if (streamCompleted && !isPlaying && audioQueue.length === 0) {
     playbackPaused = false;
+    currentChunkText = "";
     updatePlayerUi();
   }
 }
@@ -162,6 +174,8 @@ function startNewStream(totalChunks) {
   streamCompleted = false;
   playbackPaused = false;
   streamChunkBuffers = [];
+  streamChunkTexts = [];
+  currentChunkText = "";
   updatePlayerUi();
 }
 
@@ -239,6 +253,17 @@ function ensurePlayerUi() {
   statusText.style.marginBottom = "8px";
   statusText.textContent = "Idle";
 
+  currentChunkTextEl = document.createElement("div");
+  currentChunkTextEl.style.marginBottom = "10px";
+  currentChunkTextEl.style.padding = "8px 10px";
+  currentChunkTextEl.style.borderRadius = "6px";
+  currentChunkTextEl.style.background = "rgba(74, 163, 255, 0.2)";
+  currentChunkTextEl.style.border = "1px solid rgba(74, 163, 255, 0.45)";
+  currentChunkTextEl.style.maxHeight = "80px";
+  currentChunkTextEl.style.overflow = "auto";
+  currentChunkTextEl.style.whiteSpace = "normal";
+  currentChunkTextEl.textContent = "";
+
   const controls = document.createElement("div");
   controls.style.display = "flex";
   controls.style.gap = "8px";
@@ -266,6 +291,7 @@ function ensurePlayerUi() {
   playerContainer.appendChild(headerRow);
   playerContainer.appendChild(bar);
   playerContainer.appendChild(statusText);
+  playerContainer.appendChild(currentChunkTextEl);
   playerContainer.appendChild(controls);
 
   document.documentElement.appendChild(playerContainer);
@@ -304,7 +330,8 @@ function onPlayClick() {
     chunksCompleted >= totalChunksExpected;
   if (finishedPlayback) {
     chunksCompleted = 0;
-    audioQueue = createUrlsFromBuffers(streamChunkBuffers);
+    audioQueue = createQueueFromStoredChunks(streamChunkBuffers, streamChunkTexts);
+    currentChunkText = "";
   }
 
   if (!isPlaying) {
@@ -342,6 +369,16 @@ function updatePlayerUi() {
     statusText.textContent = `Buffered (${chunksCompleted}/${safeTotal})`;
   }
 
+  if (currentChunkTextEl) {
+    if (currentChunkText) {
+      currentChunkTextEl.style.display = "block";
+      currentChunkTextEl.textContent = currentChunkText;
+    } else {
+      currentChunkTextEl.style.display = "none";
+      currentChunkTextEl.textContent = "";
+    }
+  }
+
   const audioIsPlaying = Boolean(activeAudio && !activeAudio.paused);
   const canResume =
     playbackPaused ||
@@ -363,10 +400,13 @@ function updatePlayerUi() {
   setButtonDisabledAppearance(pauseButton, pauseDisabled);
 }
 
-function createUrlsFromBuffers(buffers) {
-  return buffers.map((buffer) => {
+function createQueueFromStoredChunks(buffers, texts) {
+  return buffers.map((buffer, index) => {
     const blob = new Blob([buffer], { type: "audio/wav" });
-    return URL.createObjectURL(blob);
+    return {
+      url: URL.createObjectURL(blob),
+      chunkText: texts[index] || ""
+    };
   });
 }
 

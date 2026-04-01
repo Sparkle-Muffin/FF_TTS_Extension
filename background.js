@@ -52,7 +52,8 @@ browser.contextMenus.onClicked.addListener(async (info, tab) => {
       await browser.tabs.sendMessage(tabId, {
         type: "QUEUE_TTS_AUDIO_CHUNK",
         payload: {
-          audioBuffer: arrayBuffer
+          audioBuffer: arrayBuffer,
+          chunkText: chunks[i]
         }
       });
     }
