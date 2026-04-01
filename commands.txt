@@ -1,0 +1,4 @@
+0️⃣ Go to:
+about:debugging#/runtime/this-firefox
+
+1️⃣ Click "Load Temporary Add-on" and choose "manifest.json"
