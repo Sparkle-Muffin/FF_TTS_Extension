@@ -1,10 +1,33 @@
-0️⃣ Paste this link into Firefox address bar:
-about:debugging#/runtime/this-firefox
+# Firefox TTS Extension
 
-1️⃣ Click "Load Temporary Add-on" and choose "manifest.json"
+This extension converts selected text on a webpage to speech and plays it in-page.
 
-3️⃣ Install Piper HTTP API (create a separate project for it):
+## Important requirement
+
+This extension **requires Piper HTTP API** running on `http://localhost:5000`.
+Without Piper HTTP API, the extension will not work.
+
+Piper HTTP API docs:
 https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_HTTP.md
 
-4️⃣ Run Piper on a server (add --cuda flag to utilize GPU)
-python -m piper.http_server -m pl_PL-darkman-medium --cuda
+## Language support
+
+- Currently supported languages: **Polish (PL)** and **English (EN)**.
+- The extension automatically uses:
+  - PL voice flow for Polish text
+  - EN voice flow with `voice: "en_US-ryan-high"` for English text
+
+## Required Piper voices
+
+Install these voices in Piper HTTP API:
+
+- `pl_PL-darkman-medium` (required for Polish)
+- `en_US-ryan-high` (required for English)
+
+## Quick start (temporary load in Firefox)
+
+1. Open:
+   `about:debugging#/runtime/this-firefox`
+2. Click **Load Temporary Add-on**.
+3. Select `manifest.json` from this project.
+4. Make sure Piper HTTP API is running on port `5000`.
